@@ -1,0 +1,81 @@
+name: Build TWRP Merlin
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout device tree
+        uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet
+          sudo rm -rf /opt/ghc
+          sudo rm -rf /usr/local/lib/android
+          df -h
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            bc bison build-essential ccache curl \
+            flex g++-multilib gcc-multilib git \
+            gperf libxml2-utils lz4 unzip zip \
+            libssl-dev libncurses5 rsync \
+            python3 openjdk-11-jdk
+
+          mkdir -p "$HOME/bin"
+          curl -fL https://storage.googleapis.com/git-repo-downloads/repo \
+            -o "$HOME/bin/repo"
+          chmod +x "$HOME/bin/repo"
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+
+      - name: Initialize TWRP source
+        run: |
+          mkdir -p "$HOME/twrp"
+          cd "$HOME/twrp"
+          git config --global user.name "TWRP Builder"
+          git config --global user.email "builder@example.com"
+
+          repo init --depth=1 \
+            -u https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp.git \
+            -b twrp-12.1
+
+          repo sync -c -j4 --no-tags --no-clone-bundle
+
+      - name: Copy Merlin device tree
+        run: |
+          mkdir -p "$HOME/twrp/device/xiaomi"
+          cp -a "$GITHUB_WORKSPACE/device/xiaomi/merlin" \
+            "$HOME/twrp/device/xiaomi/"
+
+      - name: Compile TWRP
+        shell: bash
+        run: |
+          cd "$HOME/twrp"
+          source build/envsetup.sh
+          lunch twrp_merlin-eng
+          mka recoveryimage -j4
+
+      - name: Verify recovery size
+        run: |
+          IMG="$HOME/twrp/out/target/product/merlin/recovery.img"
+          test -f "$IMG"
+          ls -lh "$IMG"
+          test "$(stat -c%s "$IMG")" -le 67108864
+          sha256sum "$IMG"
+
+      - name: Upload TWRP recovery
+        uses: actions/upload-artifact@v4
+        with:
+          name: TWRP-Merlin-MIUI13
+          path: ~/twrp/out/target/product/merlin/recovery.img
+          if-no-files-found: error
