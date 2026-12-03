@@ -61,6 +61,7 @@ jobs:
         shell: bash
         run: |
           cd "$HOME/twrp"
+          export ALLOW_MISSING_DEPENDENCIES=true
           source build/envsetup.sh
           lunch twrp_merlin-eng
           mka recoveryimage -j4
